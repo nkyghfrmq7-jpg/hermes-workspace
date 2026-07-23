@@ -1,25 +1,32 @@
 # Nightly Work-Summary Email
 
-An autonomous weeknight job that emails Oscar a summary of everything Claude / Cowork worked on
-that weekday, with a **Hermes-loadable Markdown memory file** and the day's **deliverable files**
-attached — so Hermes Agent stays in the loop on everything done for him.
+An autonomous weeknight job that emails Oscar a summary of everything **Claude** worked on that
+weekday **across all surfaces — Claude Code, Claude Cowork, and Claude Chat** — with a
+**Hermes-loadable Markdown memory file** and the day's **deliverable files** attached, so Hermes
+Agent stays in the loop on everything done for him.
 
 It is the evening bookend to the `daily-morning-briefing` (9 AM) job.
 
 ## What it does
 
-Each weeknight at **8:00 PM Central**, a fresh session runs the `nightly-work-summary` skill, which:
+Each weeknight at **8:00 PM Central**, a session runs the `nightly-work-summary` skill, which:
 
 1. Derives the reporting day from the authoritative UTC clock, converted to `America/Chicago`
    (never assumes the UTC date equals the Chicago date — at 8 PM CT the UTC clock is already the
    next day).
-2. Gathers the day's work from durable sources (each best-effort):
-   - **Running worklog** — `worklog/<date>.md` (see `worklog/README.md`). Primary signal.
-   - **Git** — commits authored by `Claude` today, across all branches, and the files touched.
-   - **GitHub** — PRs/issues created or updated today (via the GitHub MCP).
-   - **Google Drive** — files created/modified today (via the Google Drive MCP): the actual
-     spreadsheets, PDFs, and docs produced for Oscar.
-3. Writes `hermes-worklog-<date>.md` in the Hermes `memory/YYYY-MM-DD.md` format.
+2. Gathers the day's work from durable traces across every surface (each best-effort). There is no
+   API for raw Chat/Cowork transcripts, so the job reconstructs from what those sessions leave
+   behind, plus the running worklog:
+   - **Claude Code** — `worklog/<date>.md`, git commits authored by `Claude`, and GitHub PRs/issues
+     (via the GitHub API, no clone required).
+   - **Claude Cowork & Chat — Notion** — pages created/edited today (meeting notes, briefs, memory
+     pages).
+   - **Claude Cowork & Chat — Outlook** — the reports Claude generated and sent today (Daily Brief,
+     Treasury Snapshot, Meeting Prep Brief, FOB Daily Price Report, ELT Action Item Tracker, Daily
+     Sales Report, etc.), distinguished from Oscar's own outbound correspondence.
+   - **Claude Cowork & Chat — Google Drive** — files created/modified today (spreadsheets, PDFs,
+     docs), via `search_files` (not `list_recent_files`, which can prompt for approval).
+3. Writes `hermes-worklog-<date>.md` in the Hermes `memory/YYYY-MM-DD.md` format, grouped by surface.
 4. Builds a paragraph-form email body per the `email-formatting` skill, signed
    `Oscar / CFO / Little Bear Produce`.
 5. Sends it to `ogarcia@littlebearproduce.com` via the Composio Outlook connector, attaching the
@@ -27,7 +34,8 @@ Each weeknight at **8:00 PM Central**, a fresh session runs the `nightly-work-su
    download are linked instead of attached).
 
 If a genuinely quiet day has no tracked work, it sends a short honest note rather than nothing, and
-never fabricates activity.
+never fabricates activity. Purely conversational Chat work that leaves no Notion/Drive/email/commit
+trace is only captured if it was written to the shared worklog.
 
 ## Loading into Hermes Agent
 
@@ -49,19 +57,24 @@ The cron is fixed in UTC. `0 1 * * 2-6` is 8:00 PM during **CDT** (mid-March–e
 CST begins and back to `0 1 * * 2-6` when CDT returns. The exact minute does not affect content
 correctness — the skill always computes the correct Chicago reporting day.
 
-## Known constraint: connectors in scheduled sessions
+## Where to host it: the account connectors decide
 
-Routines created from a Claude-Code-on-the-web session via `create_trigger` may fire sessions that
-**do not carry the Outlook/Drive MCP connectors**, which the email send depends on. If the nightly
-email stops arriving, this is the most likely cause. Two remedies:
+Comprehensive cross-surface capture depends on the account connectors — **Outlook, Notion, and
+Google Drive** — the same ones that power the morning briefing and Oscar's other daily reports.
+Those live in the **claude.ai Routines environment**. A Routine created from a Claude-Code-on-the-web
+session via `create_trigger` may fire sessions that **do not carry those connectors** (the send and
+the Cowork/Chat sweep both depend on them), so for the full picture the recurring job should be
+hosted in the **claude.ai Routines UI**, alongside the morning briefing.
 
-1. **Host the Routine in the claude.ai Routines UI** (where account connectors attach reliably) —
-   the same place the morning briefing runs. Use the skill name `nightly-work-summary` (available
-   in the shared skills library) or paste the standalone prompt stored on the Routine.
-2. Re-create the trigger from a session that holds the connectors.
+- **Recommended:** create the Routine in the claude.ai Routines UI — schedule weeknights 8 PM CT,
+  and point it at the `nightly-work-summary` skill (in the shared skills library) or the standalone
+  prompt. There it has Outlook + Notion + Drive + GitHub and captures Code, Cowork, and Chat.
+- **Fallback:** the `create_trigger` Routine (`trig_015u2dfLkNpyHPGV3UWi8AR3`) is registered and will
+  still send if its session happens to carry the connectors, but on its own it may only see the
+  Claude Code surface.
 
-The skill itself is delivery-mechanism-correct and has been validated by a live send; this
-constraint is only about which scheduler hosts it.
+The skill and delivery mechanism are validated by a live send; this constraint is only about which
+scheduler hosts it and therefore which surfaces it can reach.
 
 ## Operating the Routine
 
